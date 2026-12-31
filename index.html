@@ -86,7 +86,12 @@ dt{flex:0 0 5em;color:var(--soft)}
 #news div{border-top:4px solid var(--ink);padding-top:12px}
 #news h3{font-size:24px;margin:0 0 4px}
 #path{--bg:var(--kraft)}#publications{--bg:var(--ground)}
-#publications{font:18px/1.6 system-ui,sans-serif}#publications,#publications h2,#publications h3{-webkit-font-smoothing:auto}
+#publications{font-size:18px;line-height:1.6}
+nav a[href="#publications"],#publications,#publications *{
+  font-family:Arial,"Helvetica Neue",Helvetica,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  -moz-osx-font-smoothing:grayscale;
+}
 #publications h2{font-size:clamp(26px,3vw,32px);font-weight:600}#publications h3{font-size:21px;font-weight:600}#publications a{font-size:16px;text-underline-offset:3px}
 .split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.2fr);gap:24px 48px}
 .split h2+p{margin-top:16px;max-width:18em}

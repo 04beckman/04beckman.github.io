@@ -50,6 +50,8 @@ nav div a:hover{text-decoration:underline}
 .tag{position:absolute;transform:translate(-50%,-100%);background:var(--cream);color:var(--black);
   text-decoration:none;padding:7px 12px;white-space:nowrap;line-height:30px}
 .tag,#say,.btn{box-shadow:-4px 0 var(--black),4px 0 var(--black),0 -4px var(--black),0 4px var(--black)}
+.tag{transition:opacity .16s}
+.playing .tag:not(:focus){opacity:0;pointer-events:none}
 .tag:hover{background:var(--blue)}
 #say{position:absolute;left:0;top:0;background:#fff;color:var(--black);padding:4px 12px;white-space:nowrap;
   pointer-events:none;visibility:hidden}
@@ -123,7 +125,7 @@ footer div{max-width:1240px;margin:auto;padding:0 max(5vw,16px);display:flex;fle
 <body>
 
 <header class="hero">
-  <canvas id="scene" tabindex="0" role="application" aria-label="Use the left and right arrow keys to walk and the space bar to jump."></canvas>
+  <canvas id="scene" tabindex="0" role="application" aria-label="Use the left and right arrow keys to walk and the space bar to jump. Press B to shoot a basketball."></canvas>
   <nav aria-label="Main navigation">
     <a href="#about"><svg width="32" height="32" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M2 1h2v2h8V1h2v2h1v10h-2v2h-2v-2H5v2H3v-2H1V3h1zM3 6v5h10V6z"/><path fill="currentColor" d="M5 7h1v3H5zM10 7h1v3h-1z"/></svg>XiaoChen</a>
     <div><a href="#about">About</a><a href="#path">Experience</a><a href="#publications">Publications</a><a href="#mail">Contact</a></div>
@@ -477,9 +479,102 @@ const paintRays=()=>{
     if(d<R*LEN[k]&&Math.abs(a-i)*u*d<R*.1){const p=((y+n)*n*2+x+n)*4;im.data[p]=q[0];im.data[p+1]=q[1];im.data[p+2]=q[2];im.data[p+3]=255}}
   c.putImageData(im,0,0)};
 const newSpark=()=>{let x=0;for(let i=0;i<8;i++){x=34+Math.random()*(W-68);if(Math.abs(x-me.x)>34)break}spark={x:Math.round(x),h:68,wait:45}};
+// One possession, in 30 Hz scene ticks. The rim and ball share court coordinates.
+let shot=null;
+const startShot=()=>{
+  if(shot||calm.matches||me.y>0||me.vy||keys.size||W<100)return;
+  const edge=W<165?34:Math.max(66,W-mailX+48);
+  const mark=Math.round(Math.min(W-edge,Math.max(125,me.x)));
+  const rim=Math.max(20,mark-112);
+  shot={from:me.x,mark,rim,lead:Math.max(14,Math.ceil(Math.abs(mark-me.x)/1.6)),frame:0};
+  me.work=me.walk=me.rest=0;me.to=null;sayT=0;say.classList.remove('on');
+};
+const easeShot=v=>{v=Math.max(0,Math.min(1,v));return v*v*(3-2*v)};
+const ballSprite=(x,y,angle)=>{
+  const ink='#432521';
+  disc(cx,ink,x,y,7);disc(cx,'#ba4322',x,y,6);disc(cx,'#fa7825',x-1,y-1,5);
+  const co=Math.cos(angle),si=Math.sin(angle);
+  for(let a=-6;a<=6;a++)for(let b=-6;b<=6;b++){
+    const u=a*co+b*si,v=b*co-a*si;
+    if(a*a+b*b<=39&&(Math.abs(u)<.52||Math.abs(v)<.5||Math.abs(Math.abs(v)-4+u*u*.065)<.5))
+      box(cx,ink,x+a,y+b,1,1)}
+  box(cx,'#ffd58b',x-4,y-4,2,1);box(cx,'#ffd58b',x-5,y-3,1,2);
+};
+const hoop=(x,y,stretch,front)=>{
+  const r=(f,i,j,w,h)=>box(cx,f,x+i,y+j,w,h),ink='#382628';
+  if(!front){
+    r(ink,-17,-3,5,60);r('#4571a2',-16,1,3,54);r('#92bede',-16,1,1,54);
+    r(ink,-18,-22,9,28);r('#fff8df',-17,-21,7,25);r('#75a4d1',-17,-21,2,25);
+    r('#c95337',-13,-12,4,2);r('#c95337',-13,-11,2,11);
+    r(ink,-11,-2,22,3);r('#e05430',-10,-1,20,1);return}
+  const len=12+Math.round(5*stretch);
+  for(let j=0;j<len;j++){
+    const w=10-Math.round(j/len*3),k=Math.round(j*12/len);
+    for(let i=-w;i<=w;i++)if(Math.abs(i)===w||(i+k)%6===0||(i-k)%6===0){
+      r('#725952',i,j+3,1,1);r('#fff7e0',i,j+2,1,1)}}
+  r(ink,-12,0,24,4);r('#ed5125',-11,1,22,2);r('#ffae68',-10,1,19,1);
+};
+const courtProgress=()=>easeShot(shot.frame/14)*easeShot((143+shot.lead-shot.frame)/14);
+const playShot=()=>{
+  const {frame,lead,from,mark,rim}=shot,f=frame-lead,ground=G+7,x=Math.round(me.x);
+  const mix=(a,b,p)=>a+(b-a)*p;
+  const rise=courtProgress(),hy=ground-56;
+  const stretch=f>=90&&f<110?Math.sin((f-90)*Math.PI/20):0;
+  cx.save();cx.beginPath();cx.rect(0,0,W,ground+3);cx.clip();
+  const hoopY=hy+Math.round(80*(1-rise));
+  hoop(rim,hoopY,stretch,false);
+  const jumpPhase=Math.max(0,Math.min(1,(f-51)/20)),lift=Math.round(56*jumpPhase*(1-jumpPhase));
+  const bend=Math.round(4*(easeShot((f-40)/10)-easeShot((f-50)/4)+easeShot((f-68)/4)-easeShot((f-72)/6)));
+  const y=ground-lift,raise=easeShot((f-48)/12),lower=easeShot((f-67)/15);
+  let bx=x-36,by=ground-21;
+  if(f<8){const p=easeShot(f/8);bx=x-14-22*p;by-=5*Math.sin(p*Math.PI)}
+  else if(f<40){const p=(f-8)%16/8;by+=14*(1-(p-1)**2)}
+  else if(f<60){bx=x-36+7*raise;by=y-21+bend-31*raise}
+  else if(f<90){
+    const p=(f-60)/30;
+    bx=mix(mark-29,rim,p);by=mix(ground-66,hy,p)-104*p*(1-p)
+  }else if(f<100){
+    const p=(f-90)/10;bx=rim+3*p;by=hy+38*p+11*p*p
+  }else if(f<122){
+    const p=(f-100)/22;bx=mix(rim+3,mark-36,p);by=ground-7-96*p*(1-p)
+  }else{
+    const p=Math.min(1,(f-122)/10);by=ground-7-14*p*(2-p);bx+=22*easeShot((f-132)/10)}
+  bx=Math.round(bx);by=Math.round(by);
+  const shadow=lift?20:26;
+  box(cx,pal.sh,x-shadow,ground-1,shadow*2+3,3);
+  if(f>=0)box(cx,pal.sh,bx-6,ground,13,2);
+  const behind=f<8||f>=132;
+  if(behind&&f>=0)ballSprite(bx,by,f*.13);
+  const pose={ex:f<0?Math.sign(mark-from)*4:-4,ey:by<y-30?-2:2,up:lift>0,squash:bend};
+  if(f<0)critter(cx,x,y,{...pose,step:Math.abs(mark-from)>2?frame>>2:-1});
+  else{
+    critter(cx,x,y,{...pose,arms:0});
+    const reach=raise-lower;
+    const handY=f<40?Math.min(y-19,by-8):f<60?by-8+15*raise:
+      f<82?y-45+20*lower:y-25+6*easeShot((f-112)/9)-10*easeShot((f-121)/10)+6*easeShot((f-132)/10);
+    const handX=x-32-3*reach;
+    const arm=(a,b,u,v)=>{
+      const n=Math.max(1,Math.ceil(Math.hypot(a-u,b-v)));
+      for(let i=0;i<=n;i++)box(cx,'#be632a',mix(a,u,i/n)-3,mix(b,v,i/n)-3,7,7);
+      for(let i=0;i<=n;i++)box(cx,'#f5a53e',mix(a,u,i/n)-2,mix(b,v,i/n)-2,5,5);
+      box(cx,'#bf6128',u-4,v-3,8,7);box(cx,'#fdeccb',u-3,v-3,6,5)};
+    arm(x-25,y-23+bend,handX,handY);
+    arm(x+25,y-23+bend,x+30,y-19+bend-10*reach);
+  }
+  if(!behind)ballSprite(bx,by,f<60?f*.13:7.8+(f-60)*.25);
+  hoop(rim,hoopY,stretch,true);
+  if(f>=91&&f<108)for(const [dx,dy] of [[-9,-13],[12,-11],[17,2]]){
+    const p=(f-91)/17,a=rim+dx*(.65+p*.55),b=hy+dy-7*p+6*p*p,k=p<.65?2:1;
+    box(cx,'#fff6c2',a-k,b,2*k+1,1);box(cx,'#fff6c2',a,b-k,1,2*k+1)}
+  cx.restore();
+};
+
 const layout=()=>{
+  const top=$('#intro').getBoundingClientRect().bottom-hero.getBoundingClientRect().top;
+  hero.style.minHeight=Math.ceil(top+92+96*(hero.clientWidth<620?3:4))+'px';
   const b=hero.getBoundingClientRect(),first=!W,rel=W?me.x/W:0;
   P=b.width<620?3:4;W=Math.ceil(b.width/P);H=Math.ceil(b.height/P);G=H-Math.round(92/P);pal=night()?NIGHT:DAY;
+  if(shot&&cv.width!==W)shot=null;
   cv.width=W;cv.height=H;cv.style.width=W*P+'px';cv.style.height=H*P+'px';
   const wide=b.width>900,free=G-($('#intro').getBoundingClientRect().bottom-b.top)/P;
   wideS=wide;low=G-free+3;
@@ -502,10 +597,18 @@ const speak=(s,ms=2600)=>{say.textContent=s;say.classList.add('on');sayT=perform
 const placeSay=()=>{const w=say.offsetWidth,max=hero.clientWidth-w-12;
   const x=Math.max(12,Math.min(max,me.x*P-w/2)),y=(G+7-53-me.y)*P-say.offsetHeight-16;
   say.style.transform=`translate(${Math.round(x)}px,${Math.round(y)}px)`};
-const jump=()=>{me.work=0;if(me.y<=0){me.vy=3.3;me.rest=0}};
+const jump=()=>{shot=null;me.work=0;if(me.y<=0){me.vy=3.3;me.rest=0}};
 const tick=()=>{
   t++;
   const dir=(keys.has('ArrowRight')?1:0)-(keys.has('ArrowLeft')?1:0);let v=0;
+  if(shot&&(dir||me.to!=null||calm.matches))shot=null;
+  if(shot){
+    if(t%6===0){rot+=.022;paintRays()}
+    const a=shot;
+    me.x=a.from+(a.mark-a.from)*easeShot(++a.frame/a.lead);
+    if(a.frame>=a.lead+143)shot=null;
+    return
+  }
   if(dir||me.to!=null)me.work=0;
   if(dir){v=dir*1.7;me.to=null}
   else if(me.to!=null){const d=me.to-me.x;if(Math.abs(d)<1.6)me.to=null;else v=Math.sign(d)*1.4}
@@ -514,8 +617,10 @@ const tick=()=>{
   else{me.walk=0;me.rest++;
     
     if(!calm.matches&&me.rest>170&&me.y<=0){me.rest=0;
-      if(me.turn++%2===0){me.work=1;me.dur=2*(FETCH+OPEN)+190+Math.random()*90|0}
-      else me.to=Math.max(30,Math.min(W-30,sx+(Math.random()*2-1)*R*.9))}}
+      const turn=me.turn++%4;
+      if(turn===0&&W>=100)startShot();
+      else if(turn===1||turn===3){me.work=1;me.dur=2*(FETCH+OPEN)+190+Math.random()*90|0}
+      else me.to=Math.max(33,Math.min(W-33,sx+(Math.random()*2-1)*R*.9))}}
   gaze();
   if(me.vy||me.y>0){me.y+=me.vy;me.vy-=.23;if(me.y<=0){me.y=0;me.vy=0;me.land=5}}
   if(me.land)me.land--;
@@ -533,8 +638,14 @@ const paint=()=>{
   if(wideS)cloud(cx,Math.round(W*(.54+.05*Math.sin(s/40))),Math.round(G*.2),pal.cl,pal.cs);
   cx.drawImage(landL,0,0);
   if(cactX>0){box(cx,pal.sh,cactX-9,G+2,22,2);cactus(cx,cactX,G+3)}
-  box(cx,pal.sh,deskX-20,G+2,44,2);desk(cx,deskX,G+3,calm.matches?180:t);
-  box(cx,pal.sh,mailX-6,G+2,16,2);mailbox(cx,mailX,G+3);
+  const court=shot?courtProgress():0;
+  const deskPos=deskX-Math.round(shot&&shot.rim-deskX<44?court*(deskX+24):0);
+  const mailPos=mailX+Math.round(W<165?court*(W-mailX+14):0);
+  const hideMail=W<165&&court>0;
+  if(hero.classList.contains('playing')!==hideMail)hero.classList.toggle('playing',hideMail);
+  box(cx,pal.sh,deskPos-20,G+2,44,2);desk(cx,deskPos,G+3,calm.matches?180:t);
+  box(cx,pal.sh,mailPos-6,G+2,16,2);mailbox(cx,mailPos,G+3);
+  if(shot){playShot();return}
   if(!(spark.wait>0))star(cx,spark.x,G-spark.h+(calm.matches?0:Math.round(Math.sin(t/9)*1.6)),t%30<15);
   const sh=me.y>10?18:26,y=G+7-Math.round(me.y),x=Math.round(me.x);box(cx,pal.sh,me.x-sh,G+6,sh*2+4,3);
   const look={ex:Math.round(me.ex),ey:Math.round(me.ey),blink:!calm.matches&&t%130<5};
@@ -556,6 +667,7 @@ cv.addEventListener('click',e=>{const b=cv.getBoundingClientRect(),x=(e.clientX-
   if(Math.abs(x-me.x)<32&&y>G-53-me.y&&y<G+12){const busy=me.work;jump();speak(busy?'Just one more line!':LINES[line++%LINES.length])}
   else me.to=Math.max(33,Math.min(W-33,x))});
 addEventListener('keydown',e=>{if(!raf||e.metaKey||e.ctrlKey||e.altKey)return;
+  if(!e.repeat&&e.code==='KeyB'&&hero.getBoundingClientRect().bottom>100)startShot();
   if(e.key==='ArrowLeft'||e.key==='ArrowRight')keys.add(e.key);
   if(document.activeElement===cv&&(e.key===' '||e.key==='ArrowUp')){e.preventDefault();jump()}});
 addEventListener('keyup',e=>keys.delete(e.key));addEventListener('blur',()=>keys.clear());
